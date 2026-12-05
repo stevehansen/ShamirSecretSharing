@@ -36,8 +36,8 @@ public class ReviewFindingsTests
     public void FiniteField_InverseAndDivide_OfMultipleOfPrime_Throw()
     {
         var ff = new FiniteField(257);
-        Assert.ThrowsException<ArgumentException>(() => ff.Inverse(257));
-        Assert.ThrowsException<ArgumentException>(() => ff.Divide(5, 514));
+        Assert.ThrowsExactly<ArgumentException>(() => ff.Inverse(257));
+        Assert.ThrowsExactly<ArgumentException>(() => ff.Divide(5, 514));
     }
 
     [TestMethod]
@@ -48,7 +48,7 @@ public class ReviewFindingsTests
     {
         var shares = new SecretSplitter().Split([65, 66], shareCount: 3, threshold: 2);
         var forged = new Share(badX, [65, 66]);
-        Assert.ThrowsException<ArgumentOutOfRangeException>(
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(
             () => new SecretCombiner().Combine([shares[0], shares[1], forged]));
     }
 
@@ -57,7 +57,7 @@ public class ReviewFindingsTests
     {
         var shares = new SecretSplitter().Split([65], shareCount: 3, threshold: 2);
         var alias = new Share(1 + 257, shares[1].YValues);
-        Assert.ThrowsException<ArgumentOutOfRangeException>(
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(
             () => new SecretCombiner().Combine([shares[0], alias]));
     }
 
@@ -68,7 +68,7 @@ public class ReviewFindingsTests
     {
         var shares = new SecretSplitter().Split([65], shareCount: 3, threshold: 2);
         var bad = new Share(shares[1].X, [badY]);
-        Assert.ThrowsException<ArgumentOutOfRangeException>(
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(
             () => new SecretCombiner().Combine([shares[0], bad]));
     }
 
