@@ -73,6 +73,15 @@ public class ReviewFindingsTests
     }
 
     [TestMethod]
+    public void Split_ByteTooLargeForPrime_DoesNotEchoByte()
+    {
+        var ex = Assert.ThrowsExactly<ArgumentException>(
+            () => new SecretSplitter(prime: 251).Split([1, 253], shareCount: 3, threshold: 2));
+        Assert.IsFalse(ex.Message.Contains("253", StringComparison.Ordinal), ex.Message);
+        StringAssert.Contains(ex.Message, "index 1");
+    }
+
+    [TestMethod]
     [DataRow("SECRETMATERIAL")]
     [DataRow("ZZSECRET:0102")]
     [DataRow("01:,SECRET,")]
