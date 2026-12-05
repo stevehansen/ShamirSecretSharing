@@ -33,15 +33,18 @@ Each share alone, or any combination of fewer than `t` shares, is statistically 
 
 ### Reconstruction Determinism
 
-Provided that the required number of valid shares are available, reconstruction deterministically yields the exact original secret. If any share is altered or invalid, reconstruction will fail or produce nonsensical output.
+Provided that the required number of valid shares are available, reconstruction deterministically yields the exact original secret. With plain shares, an altered share silently yields a wrong secret; shares with out-of-range coordinates (X outside `[1, p)`, Y outside `[0, p)`) are rejected. With authenticated shares, an altered or forged share is detected and reconstruction throws `ShareAuthenticationException`.
 
 ## Implementation Overview
 
-The project consists of three main components:
+The project consists of these main components:
 
-- **FiniteField.cs:** Implements arithmetic within GF(p), where `p` is a prime number. The default prime is 257, allowing direct splitting of byte values (0-255).
-- **Share.cs:** Represents an individual share, storing an X-coordinate and the corresponding Y-values (one per secret byte). It also includes serialization methods for easy storage and transmission.
-- **ShamirSecretSharingService.cs:** Provides methods to split and reconstruct secrets, using cryptographically secure random coefficients via `System.Security.Cryptography.RandomNumberGenerator`.
+- **FiniteField.cs:** Implements arithmetic within GF(p), where `p` is a prime number. The default prime is 257, allowing direct splitting of byte values (0-255). The constructor rejects composite moduli with a deterministic Miller–Rabin test, and all operations return canonical values in `[0, p)` without overflow for any 32-bit prime.
+- **Share.cs:** Represents an individual share, storing an X-coordinate and the corresponding Y-values (one per secret byte). It also includes serialization methods for easy storage and transmission. Parse errors never echo share material.
+- **SecretSplitter.cs / SecretCombiner.cs:** Split and reconstruct secrets. Coefficients are sampled uniformly (unbiased) from a `RandomSource`; reconstruction validates that every X is in `[1, p)` and every Y in `[0, p)`.
+- **ShamirSecretSharingService.cs:** Convenience facade over `SecretSplitter` / `SecretCombiner`.
+- **AuthenticatedSecretSplitter.cs / AuthenticatedSecretCombiner.cs / AuthenticatedShare.cs:** Optional authenticated mode. A random 32-byte issue key is generated per split and itself Shamir-split alongside the secret; each share carries a 4-byte issue ID and a 16-byte HMAC-SHA256 tag over its contents. Reconstruction recovers the key, checks the issue ID and every tag in constant time, and reports offending share X-coordinates.
+- **RandomSource.cs:** Randomness port. `CryptoRandomSource` (the default) wraps `System.Security.Cryptography.RandomNumberGenerator`; `SequenceRandomSource` replays a fixed script for tests only.
 
 Unit tests (`ShamirSecretSharingTests`) verify correctness of the splitting and reconstruction logic.
 
@@ -49,11 +52,13 @@ Unit tests (`ShamirSecretSharingTests`) verify correctness of the splitting and 
 
 ### Insecure Random Coefficients
 
-If the random number generator is weak or predictable, an attacker may guess the coefficients of the secret polynomial and reconstruct the secret with fewer than `t` shares. This implementation relies on `RandomNumberGenerator`, which is suitable for cryptographic purposes. Substituting a non-cryptographic RNG would reduce security drastically.
+If the random number generator is weak or predictable, an attacker may guess the coefficients of the secret polynomial and reconstruct the secret with fewer than `t` shares. By default this implementation uses `CryptoRandomSource`, backed by `RandomNumberGenerator`, which is suitable for cryptographic purposes, and samples coefficients without modulo bias. The `RandomSource` abstraction allows a custom source to be injected; supplying `SequenceRandomSource` or any non-cryptographic source in production would reduce security drastically.
 
 ### Malicious Shares (Lack of Verifiability)
 
-SSS alone does not provide a way to verify share authenticity. An adversary could supply fabricated shares during reconstruction, leading to failures or invalid secrets. Verifiable Secret Sharing (VSS) schemes extend SSS to mitigate this, typically using commitments or signatures. Consider integrating a VSS layer or additional checks if your use case is susceptible to malicious participants.
+SSS alone does not provide a way to verify share authenticity. With plain shares, an adversary could supply fabricated shares during reconstruction, silently producing an invalid secret.
+
+The authenticated mode (`AuthenticatedSecretSplitter` / `AuthenticatedSecretCombiner`) detects fabricated or altered shares when they are mixed with honest shares from the same split, and identifies the offending shares. It is not a Verifiable Secret Sharing (VSS) scheme: because the HMAC key is reconstructed from the supplied shares, a party who controls the *entire* set of shares presented — including a single share passed on its own — can substitute a different, self-consistent secret. If that matters, pin the expected issue ID out of band, use a VSS scheme based on commitments, or sign shares with keys held outside the share holders.
 
 ### Share Leakage and Aggregation
 
@@ -61,14 +66,18 @@ Shares must be protected with the same care as the original secret. Compromised 
 
 ### Side Channel Attacks
 
-Although the implementation is straightforward, side-channel leakage could occur in constrained environments (e.g., embedded devices). Timing variations during reconstruction or memory access patterns might reveal information. Assess the risk based on your execution context and apply constant-time techniques if necessary.
+Although the implementation is straightforward, side-channel leakage could occur in constrained environments (e.g., embedded devices). Timing variations during reconstruction or memory access patterns might reveal information: field arithmetic uses non-constant-time integer division on secret-dependent values, while authentication tags and issue IDs are compared with `CryptographicOperations.FixedTimeEquals`. Assess the risk based on your execution context and apply constant-time techniques if necessary.
+
+### Residual Secrets in Memory
+
+Secret bytes and polynomial coefficients live in managed memory. The authenticated mode zeroes its issue key after use, but coefficients and intermediate copies (for example from string encoding) are not cleared, and the garbage collector may have copied buffers before they are zeroed. Memory or crash dumps of the process can therefore expose secrets. High-security deployments should rely on process isolation or hardware security modules.
 
 ## Recommended Best Practices
 
-1. **Use Strong Randomness:** Always rely on cryptographically secure randomness. The default RNG in this library is adequate; avoid custom or weaker RNGs.
+1. **Use Strong Randomness:** Always rely on cryptographically secure randomness. The default `CryptoRandomSource` is adequate; never pass `SequenceRandomSource` or another custom or weaker `RandomSource` in production.
 2. **Secure Each Share:** Treat each share like sensitive data. Store and transmit over secure channels (e.g., encrypted storage, TLS). Apply least privilege to limit who can access each share.
 3. **Enforce Share Diversity:** Ensure distinct shares are stored separately (different physical locations, storage systems, or administrators). Avoid keeping all shares in one place.
-4. **Implement Authentication:** When reconstructing, verify the source of each share. Use digital signatures or a VSS scheme to detect tampering or malicious actors.
+4. **Implement Authentication:** Prefer the authenticated share mode so tampered or forged shares are detected. Where a single party may control every share presented, additionally verify the source of each share (digital signatures, pinned issue IDs, or a VSS scheme).
 5. **Rotate Secrets Periodically:** For long-term secrets, periodically generate a new secret and corresponding shares. Destroy old shares securely to mitigate risk from previously leaked copies.
 6. **Audit and Monitor:** Maintain logs of share access, distribution, and reconstruction attempts. Monitor for suspicious activity that might indicate an attacker attempting to gather shares.
 
