@@ -67,9 +67,9 @@ Share[] shares = sss.SplitSecret(originalSecret, n, t);
 
 foreach (var share in shares)
 {
-    Console.WriteLine($"Share {share.X} (raw): {share.ToString()}");
-    Console.WriteLine($"Share {share.X} (serialized): {share.SerializeToString()}");
-    // Store/distribute these serializedShare strings securely.
+    string serialized = share.ToString(); // e.g. "01:9E480A572215A5CEF180BCCC9CBFB088996BCA"
+    Console.WriteLine($"Share {share.X}: {serialized}");
+    // Store/distribute these serialized strings securely.
 }
 ```
 
@@ -81,16 +81,16 @@ To reconstruct the secret using a sufficient number of (serialized) shares:
 // Assume you have collected at least 't' serialized shares
 List<string> collectedSerializedShares = new List<string>
 {
-    // Example: shares[0].SerializeToString(), shares[2].SerializeToString(), shares[4].SerializeToString()
-    "1:167,129,32,84,111,114,32,83,101,99,114,101,116,32,68,97,116,97,33", // Placeholder
-    "3:187,157,188,112,111,114,32,83,101,99,114,101,116,32,68,97,116,97,33", // Placeholder
-    "5:207,185,20,140,111,114,32,83,101,99,114,101,116,32,68,97,116,97,33"  // Placeholder
+    // shares[0].ToString(), shares[2].ToString(), shares[4].ToString() from a split of "My Top Secret Data!"
+    "01:9E480A572215A5CEF180BCCC9CBFB088996BCA",
+    "03:6B7BE36E24980670A13E84221D7DA72E9DE3AB",
+    "05:1D1E1546F60F89FA73023D308C3D73F6EF34A2"
 };
 
 List<Share> sharesForReconstruction = new List<Share>();
 foreach (string sShareStr in collectedSerializedShares)
 {
-    sharesForReconstruction.Add(Share.DeserializeFromString(sShareStr));
+    sharesForReconstruction.Add(Share.Parse(sShareStr));
 }
 
 if (sharesForReconstruction.Count >= t)
@@ -118,8 +118,32 @@ else
 ### Share Serialization
 
 The `Share` record provides methods for serialization:
--   `share.ToString()`: Converts a `Share` object to a string like `"X:Y0,Y1,Y2,..."`.
+-   `share.ToString()`: Converts a `Share` to a compact string `"X:Y0Y1Y2..."`. `X` is uppercase hex (at least 2 digits); each Y-value is exactly 2 hex digits, except values needing 3+ hex digits (e.g. 256 in GF(257)), which are wrapped in commas: `"01:4A,100,7F"`.
 -   `Share.Parse(string s)`: Converts a serialized string back into a `Share` object.
+
+### Authenticated Shares
+
+`AuthenticatedSecretSplitter` / `AuthenticatedSecretCombiner` add an HMAC tag to each share; `Combine` throws `ShareAuthenticationException` instead of returning a wrong secret.
+
+```csharp
+var splitter = new AuthenticatedSecretSplitter();
+AuthenticatedShare[] authShares = splitter.Split("My Top Secret Data!"u8, shareCount: 5, threshold: 3);
+
+string stored = authShares[0].ToString();            // "X:Y...|X:K...|<tag+issue id hex>"
+AuthenticatedShare restored = AuthenticatedShare.Parse(stored);
+
+var combiner = new AuthenticatedSecretCombiner();
+try
+{
+    byte[] secret = combiner.Combine([restored, authShares[2], authShares[4]]);
+}
+catch (ShareAuthenticationException ex)
+{
+    Console.WriteLine($"Bad shares: {string.Join(", ", ex.OffendingShareXs)}");
+}
+```
+
+`SecretSplitter` / `SecretCombiner` are the plain (unauthenticated) single-purpose equivalents that `ShamirSecretSharingService` delegates to.
 
 ### Prime Number (`_field.Prime`)
 
@@ -131,7 +155,7 @@ The `Share` record provides methods for serialization:
 
 -   **Randomness:** The security of SSS relies on the cryptographic randomness of the coefficients chosen for the polynomial. This implementation uses `System.Security.Cryptography.RandomNumberGenerator` for this purpose.
 -   **Share Security:** Each individual share must be kept secret. If an attacker obtains `t` or more shares, they can reconstruct the secret. SSS protects against the loss/compromise of *up to* `t-1` shares.
--   **Integrity/Authenticity:** This basic SSS implementation does not inherently protect against malicious shares (a participant providing a fake or altered share during reconstruction). For such scenarios, Verifiable Secret Sharing (VSS) schemes are needed.
+-   **Integrity/Authenticity:** Plain `Share`s carry no integrity check: a fake or altered share silently reconstructs a wrong secret. Use `AuthenticatedSecretSplitter` / `AuthenticatedSecretCombiner` (see [Authenticated Shares](#authenticated-shares)) to detect tampered, forged or mixed-up shares when honest shares are present. This is not Verifiable Secret Sharing (VSS): whoever supplies *all* the shares can still substitute a different, self-consistent set.
 -   **Side Channels:** As with any cryptographic implementation, consider potential side-channel attacks depending on the environment where share generation or reconstruction occurs.
 
 ## Limitations
@@ -143,7 +167,10 @@ The `Share` record provides methods for serialization:
 
 -   `FiniteField.cs`: Implements arithmetic operations in a Galois Field GF(p).
 -   `Share.cs`: Defines the `Share` record and its serialization/deserialization logic.
--   `ShamirSecretSharingService.cs`: Contains the core logic for splitting and reconstructing secrets.
+-   `ShamirSecretSharingService.cs`: Convenience facade for splitting and reconstructing secrets.
+-   `SecretSplitter.cs` / `SecretCombiner.cs`: Core split and reconstruct logic.
+-   `AuthenticatedSecretSplitter.cs` / `AuthenticatedSecretCombiner.cs` / `AuthenticatedShare.cs`: HMAC-authenticated shares.
+-   `RandomSource.cs`: Pluggable randomness (`CryptoRandomSource` for production, `SequenceRandomSource` for deterministic tests).
 -   `ShamirSecretSharingTests/` (Separate Project): Contains MSTest unit tests.
 -   `ShamirSecretSharing.Console/` (Separate Project): Contains a console application for testing the library interactively.
 

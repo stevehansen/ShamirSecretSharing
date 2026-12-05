@@ -43,7 +43,7 @@ Pure-C# Shamir's Secret Sharing library targeting .NET 8/9, with no dependencies
 
 1. **ShamirSecretSharing** — main library (multi-targets `net8.0;net9.0`)
    - `ShamirSecretSharingService.cs`: splits/reconstructs secrets. `SplitSecret` runs one polynomial *per byte* of the secret, evaluating it at `x = 1..n`; `ReconstructSecret` recovers each byte via Lagrange interpolation at `x = 0`.
-   - `FiniteField.cs`: arithmetic in GF(p). Modular inverse uses Fermat's little theorem (`Power(n, p-2)`), which requires p to be prime — the constructor does **not** verify primality.
+   - `FiniteField.cs`: arithmetic in GF(p). Modular inverse uses Fermat's little theorem (`Power(n, p-2)`), which requires p to be prime — the constructor rejects composites via deterministic Miller–Rabin (`Primality.cs`).
    - `Share.cs`: `record` with `X` (non-zero x-coordinate) and `YValues[]` (one entry per secret byte). Serializes via `ToString()` / `Parse()`.
 
 2. **ShamirSecretSharingTests** — MSTest (MSTest.Sdk 3.9.1), `net8.0` only, method-level parallel execution (`MSTestSettings.cs`).
@@ -70,10 +70,39 @@ The library project additionally sets `GenerateDocumentationFile=true`. **Gotcha
 
 - Each secret byte is treated as an independent field element; reconstruction is byte-wise.
 - Individual shares must stay secret — possession of `t` shares is sufficient to recover the entire secret.
-- This is a *basic* SSS implementation: no Verifiable Secret Sharing (VSS), no MAC, no integrity check. A malicious participant supplying a forged share will cause silent reconstruction of the wrong secret.
+- Plain `Share`s have no integrity check: a forged share silently reconstructs the wrong secret. `AuthenticatedSecretSplitter`/`Combiner` add per-share HMAC-SHA256 tags (key itself Shamir-split) that detect forged shares mixed with honest ones — not VSS: whoever supplies the whole share set can still substitute a self-consistent one.
 - A STRIDE-style threat model lives in `STRIDE.md`; a longer write-up is in `docs/security-paper.md`. Consult these before extending the security-relevant code paths.
 
 ### Other repo conventions
 
 - Renovate (`renovate.json`) handles dependency updates.
 - NuGet metadata (version, authors, license, README, icon) is set in `ShamirSecretSharing/ShamirSecretSharing.csproj`; `EmbedUntrackedSources` and `IncludeSymbols` are on, so `dotnet pack` produces source-linked `.snupkg` symbols.
+
+## Security Documentation
+
+### STRIDE.md Threat Model
+
+This repository includes a STRIDE threat model (`STRIDE.md`) for security analysis.
+
+**When to update STRIDE.md:**
+- Adding new authentication/authorization mechanisms
+- Changing data storage, encryption, or secrets handling
+- Adding new external integrations or API endpoints
+- Modifying trust boundaries (new external connections, database access)
+- After security incidents or penetration test findings
+- When addressing security recommendations from the document
+- **When a change mitigates or resolves an existing finding** — move it to Mitigated/Resolved (update the mitigation text, score/status, and risk-summary row)
+
+**Updates are bidirectional and ride in the same PR.** Whether a change *introduces/surfaces* a threat or *mitigates/resolves* one, the matching `STRIDE.md` edit ships in the **same PR** as the code/config change — never as a follow-up. A fix that closes a tracked finding is not done until `STRIDE.md` (and the linked issue's status) reflects it. Treat a security-relevant diff with no STRIDE.md change as incomplete.
+
+**How to update:**
+1. Add new threats to the relevant STRIDE category (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege)
+2. Assess likelihood (Very Low → High) and impact (Low → Critical)
+3. Document existing mitigations or add recommendations
+4. Link GitHub issues for unresolved findings
+5. Update the Review History table
+6. Update version if using frontmatter; never keep a change log in a frontmatter field, the Review History table is the record
+
+**Tracking critical findings:**
+- Critical/High risk findings should have a linked GitHub issue with `security` label
+- **Review STRIDE.md at least annually and after major releases**; log every review in the Review History table, even when nothing changed

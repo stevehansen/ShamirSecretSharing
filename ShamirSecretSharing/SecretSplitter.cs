@@ -82,7 +82,7 @@ public sealed class SecretSplitter
         {
             var secretByte = secret[byteIndex];
             if (secretByte >= _field.Prime)
-                throw new ArgumentException($"Secret byte value {secretByte} at index {byteIndex} is too large for the chosen prime {_field.Prime}.");
+                throw new ArgumentException($"Secret byte at index {byteIndex} is too large for the chosen prime {_field.Prime}.");
 
             SecretPolynomial.SampleAndEvaluate(secretByte, threshold, xs, ys, _field, _random);
             for (var i = 0; i < shareCount; i++)

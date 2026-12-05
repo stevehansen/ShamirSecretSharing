@@ -33,6 +33,9 @@ public sealed class SecretCombiner
     /// Thrown when the shares list is empty, contains shares with YValues of different lengths,
     /// or contains duplicate X coordinates.
     /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when a share's X is outside <c>[1, Prime)</c> or a Y value is outside <c>[0, Prime)</c>.
+    /// </exception>
     public byte[] Combine(IReadOnlyList<Share> shares)
     {
         ArgumentNullException.ThrowIfNull(shares);
@@ -49,6 +52,10 @@ public sealed class SecretCombiner
         var distinctXs = new HashSet<int>(count);
         for (var i = 0; i < count; i++)
         {
+            // X = 0 (or any multiple of Prime) would let one share dictate P(0);
+            // range-checking also makes raw-int distinctness equal distinctness mod Prime.
+            if (shares[i].X <= 0 || shares[i].X >= _field.Prime)
+                throw new ArgumentOutOfRangeException(nameof(shares), $"Share X coordinates must be in [1, {_field.Prime - 1}].");
             if (!distinctXs.Add(shares[i].X))
                 throw new ArgumentException("Shares must have distinct X coordinates.", nameof(shares));
         }
@@ -64,7 +71,12 @@ public sealed class SecretCombiner
         for (var byteIndex = 0; byteIndex < secretLength; byteIndex++)
         {
             for (var i = 0; i < count; i++)
-                ys[i] = shares[i].YValues[byteIndex];
+            {
+                var y = shares[i].YValues[byteIndex];
+                if (y < 0 || y >= _field.Prime)
+                    throw new ArgumentOutOfRangeException(nameof(shares), $"Share Y values must be in [0, {_field.Prime - 1}].");
+                ys[i] = y;
+            }
 
             reconstructedSecret[byteIndex] = (byte)SecretPolynomial.InterpolateWithBasis(ys, basis, _field);
         }

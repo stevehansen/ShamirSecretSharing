@@ -40,7 +40,7 @@ public sealed class FiniteField
     /// <param name="a">The first operand.</param>
     /// <param name="b">The second operand.</param>
     /// <returns>The sum (a + b) modulo <see cref="Prime"/>.</returns>
-    public int Add(int a, int b) => (a + b) % Prime;
+    public int Add(int a, int b) => Reduce((long)a + b);
 
     /// <summary>
     /// Subtracts one element from another in the field.
@@ -48,7 +48,7 @@ public sealed class FiniteField
     /// <param name="a">The minuend.</param>
     /// <param name="b">The subtrahend.</param>
     /// <returns>The difference (a - b) modulo <see cref="Prime"/>.</returns>
-    public int Subtract(int a, int b) => (a - b % Prime + Prime) % Prime;
+    public int Subtract(int a, int b) => Reduce((long)a - b);
 
     /// <summary>
     /// Multiplies two elements in the field.
@@ -56,7 +56,14 @@ public sealed class FiniteField
     /// <param name="a">The first operand.</param>
     /// <param name="b">The second operand.</param>
     /// <returns>The product (a * b) modulo <see cref="Prime"/>.</returns>
-    public int Multiply(int a, int b) => (int)(((long)a * b) % Prime); // Use long for intermediate to prevent overflow
+    public int Multiply(int a, int b) => Reduce((long)a * b);
+
+    // Operands may exceed int range or be negative; results are always canonical in [0, Prime).
+    private int Reduce(long value)
+    {
+        var r = value % Prime;
+        return (int)(r < 0 ? r + Prime : r);
+    }
 
     /// <summary>
     /// Raises a base value to an exponent in the field.
@@ -84,7 +91,7 @@ public sealed class FiniteField
     /// <returns>The multiplicative inverse of <paramref name="n"/> modulo <see cref="Prime"/>.</returns>
     public int Inverse(int n)
     {
-        if (n == 0) throw new ArgumentException("Cannot compute inverse of 0.");
+        if (n % Prime == 0) throw new ArgumentException("Cannot compute inverse of 0.");
         return Power(n, Prime - 2);
     }
 
@@ -96,7 +103,7 @@ public sealed class FiniteField
     /// <returns>The result of (a / b) modulo <see cref="Prime"/>.</returns>
     public int Divide(int a, int b)
     {
-        if (b == 0) throw new ArgumentException("Cannot divide by zero.");
+        if (b % Prime == 0) throw new ArgumentException("Cannot divide by zero.");
         return Multiply(a, Inverse(b));
     }
 }
