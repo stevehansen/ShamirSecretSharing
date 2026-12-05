@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `FiniteField.Add` / `Subtract` overflowed 32-bit `int` for primes above `int.MaxValue / 2`, silently corrupting split/combine results. All field arithmetic now reduces in 64-bit and returns canonical values in `[0, Prime)`. (#26)
+- `FiniteField.Inverse` / `Divide` now reject any multiple of the prime, not just literal `0` (previously `Inverse(257)` returned `0` in GF(257)). (#26)
+
+### Security
+- `SecretCombiner.Combine` (and everything built on it) now rejects shares with X outside `[1, Prime)` or Y values outside `[0, Prime)`. Previously a single share with X = 0 (or X = Prime) dictated the reconstructed secret, and X values congruent mod Prime bypassed the duplicate check. Such shares now throw `ArgumentOutOfRangeException` instead of producing a wrong secret or a divide-by-zero `ArgumentException`. (#26)
+- `Share.Parse` / `AuthenticatedShare.Parse` exception messages no longer echo the input string or fragments of it, so share material does not leak into logs. (#26)
+
 ## [1.1.0] - 2026-06-03
 
 ### Added
