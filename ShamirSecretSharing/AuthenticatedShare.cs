@@ -142,7 +142,7 @@ public sealed record AuthenticatedShare
         for (var i = 0; i < bytes.Length; i++)
         {
             if (!byte.TryParse(hex.Slice(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b))
-                throw new FormatException($"Invalid hex byte '{hex.Slice(i * 2, 2).ToString()}' in authenticated share trailer.");
+                throw new FormatException($"Invalid hex byte at position {i * 2} in authenticated share trailer.");
             bytes[i] = b;
         }
         return bytes;
